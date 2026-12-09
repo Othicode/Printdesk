@@ -26,6 +26,10 @@ body {
   margin: 0;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   display: flex;
   min-height: 100vh;
@@ -89,7 +93,10 @@ main.dashboard {
 }
 
 main.chat-page {
+  display: flex;
   width: min(100%, 720px);
+  flex-direction: column;
+  gap: 12px;
   padding-bottom: calc(110px + env(safe-area-inset-bottom));
 }
 
@@ -288,6 +295,81 @@ details.card > :last-child {
   text-align: center;
 }
 
+.chat-progress {
+  position: sticky;
+  z-index: 3;
+  top: 76px;
+  padding: 14px 16px;
+  border: 1px solid rgba(226, 228, 239, .95);
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(34, 36, 82, .06);
+}
+
+.chat-progress-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.eyebrow {
+  color: var(--muted);
+  font-size: .68rem;
+  font-weight: 750;
+  letter-spacing: .1em;
+}
+
+.chat-progress-label {
+  color: var(--brand-dark);
+  font-size: .82rem;
+  font-weight: 650;
+  text-align: right;
+}
+
+.chat-progress-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e9eaf4;
+}
+
+.chat-progress-fill {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5558b4, #8284d7);
+  transition: width .32s ease;
+}
+
+.message-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  animation: message-in .2s ease-out both;
+}
+
+.message-row.mine {
+  justify-content: flex-end;
+}
+
+.bot-avatar {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  place-items: center;
+  margin-bottom: 9px;
+  border: 1px solid #e0e1f4;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--brand);
+  font-size: .78rem;
+  font-weight: 800;
+}
+
 .msg {
   width: fit-content;
   max-width: min(86%, 560px);
@@ -301,6 +383,23 @@ details.card > :last-child {
   line-height: 1.45;
 }
 
+.message-pending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.message-pending::before {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  border: 2px solid #e3e4f2;
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spin .75s linear infinite;
+  content: "";
+}
+
 .me {
   margin-left: auto;
   border-color: #e0e1fa;
@@ -310,16 +409,90 @@ details.card > :last-child {
 
 .chips {
   display: flex;
-  max-width: 720px;
+  width: min(100%, 720px);
+  max-height: 32vh;
   flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 8px;
   margin: 0 auto;
+  overflow-y: auto;
 }
 
 .chips button {
+  max-width: 100%;
   width: auto;
-  min-width: 90px;
+  min-width: 82px;
+  flex: 0 1 auto;
   margin: 0;
+  border-color: #dedff1;
+  background: #fff;
+  color: var(--brand-dark);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chips button:hover:not(:disabled) {
+  border-color: #bfc1e7;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+}
+
+.chat-form {
+  display: flex;
+  width: min(100%, 720px);
+  align-items: center;
+  gap: 9px;
+  margin: 0 auto;
+}
+
+.chat-form input {
+  min-width: 0;
+  margin: 0;
+}
+
+.chat-form button {
+  width: auto;
+  min-width: 82px;
+  margin: 0;
+}
+
+.file-picker {
+  display: grid;
+  width: min(100%, 720px);
+  gap: 5px;
+  margin: 0 auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+}
+
+.file-picker input[type="file"] {
+  min-height: 40px;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  font-size: .82rem;
+}
+
+.file-picker input[type="file"]::file-selector-button {
+  min-height: 34px;
+  margin-right: 10px;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.file-hint {
+  padding-left: 3px;
+  color: var(--muted);
+  font-size: .76rem;
 }
 
 #bar {
@@ -332,6 +505,10 @@ details.card > :last-child {
   border-top: 1px solid var(--line);
   background: rgba(255, 255, 255, .97);
   box-shadow: 0 -7px 24px rgba(34, 36, 82, .07);
+}
+
+#bar:not([hidden]) {
+  animation: composer-in .18s ease-out both;
 }
 
 #bar form {
@@ -351,6 +528,12 @@ details.card > :last-child {
   width: auto;
   min-width: 96px;
   margin: 0;
+}
+
+#bar > button {
+  display: flex;
+  width: min(100%, 720px);
+  margin: 0 auto;
 }
 
 #bar input[type="file"] {
@@ -387,6 +570,16 @@ details.card > :last-child {
   to { transform: rotate(360deg); }
 }
 
+@keyframes message-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes composer-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (max-width: 600px) {
   header {
     min-height: 58px;
@@ -398,7 +591,13 @@ details.card > :last-child {
   }
 
   main.chat-page {
+    gap: 10px;
     padding-bottom: calc(102px + env(safe-area-inset-bottom));
+  }
+
+  .chat-progress {
+    top: 66px;
+    padding: 12px 14px;
   }
 
   main.auth-page {

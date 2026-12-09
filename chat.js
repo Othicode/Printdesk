@@ -1,52 +1,205 @@
 let shop, me;
-const say = (text, mine) => { const m = el('div', { className: 'msg' + (mine ? ' me' : '') }, text); $('main').append(m); m.scrollIntoView(); return m; };
-const bar = (...kids) => { $('bar').hidden = !kids.length; $('bar').replaceChildren(...kids); };
+let progressLabel, progressBar, progressFill, progressTotal = 0;
+
+const bar = (...kids) => {
+  const composer = $('bar');
+  composer.hidden = !kids.length;
+  composer.replaceChildren(...kids);
+  const last = $('main').lastElementChild;
+  if (kids.length && last && last.classList.contains('message-row')) {
+    last.style.scrollMarginBottom = `${composer.getBoundingClientRect().height + 16}px`;
+    requestAnimationFrame(() => last.scrollIntoView({ behavior: 'smooth', block: 'end' }));
+  }
+};
+
+function say(text, mine = false, className = '') {
+  const row = el('div', { className: `message-row${mine ? ' mine' : ''}` });
+  if (!mine) row.append(el('span', { className: 'bot-avatar', 'aria-hidden': 'true' }, 'P'));
+  const message = el('div', {
+    className: `msg${mine ? ' me' : ''}${className ? ` ${className}` : ''}`
+  }, text);
+  if (!mine) message.setAttribute('aria-live', 'polite');
+  row.append(message);
+  const composer = $('bar');
+  if (!composer.hidden) row.style.scrollMarginBottom = `${composer.getBoundingClientRect().height + 16}px`;
+  $('main').append(row);
+  message.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  return message;
+}
+
+function setProgress(step, label) {
+  if (!progressBar) return;
+  progressLabel.textContent = `${label} · ${step} of ${progressTotal}`;
+  progressBar.setAttribute('aria-valuenow', String(step));
+  progressFill.style.width = `${Math.round(step / progressTotal * 100)}%`;
+}
+
+function startProgress(total) {
+  progressTotal = total;
+  progressLabel = el('span', { className: 'chat-progress-label' });
+  progressFill = el('span', { className: 'chat-progress-fill' });
+  progressBar = el('div', {
+    className: 'chat-progress-track',
+    role: 'progressbar',
+  }, progressFill);
+  progressBar.setAttribute('aria-label', 'Order setup progress');
+  progressBar.setAttribute('aria-valuemin', '0');
+  progressBar.setAttribute('aria-valuemax', String(total));
+  progressBar.setAttribute('aria-valuenow', '0');
+  $('main').replaceChildren(
+    el('section', { className: 'chat-progress' },
+      el('div', { className: 'chat-progress-heading' },
+        el('span', { className: 'eyebrow' }, 'YOUR PRINT ORDER'),
+        progressLabel),
+      progressBar)
+  );
+}
 
 function ask(question, options = [], type = 'text') {
   say(question);
-  return new Promise(done => {
-    const answer = v => { bar(); say(v, true); done(v); };
-    if (options.length) return bar(el('div', { className: 'chips' }, ...options.map(o => el('button', { onclick: () => answer(o) }, o))));
-    const input = el('input', { type, placeholder: 'Type here', maxLength: 200 });
-    const form = el('form', {}, input, el('button', {}, 'Send'));
-    form.onsubmit = e => { e.preventDefault(); if (input.value.trim()) answer(input.value.trim()); };
-    bar(form); input.focus();
-  });
-}
-function askFile() {
-  say('Send your file (PDF, photo or Word, up to 20 MB).');
-  return new Promise(done => {
-    const input = el('input', { type: 'file', accept: '.pdf,.jpg,.jpeg,.png,.doc,.docx' });
-    input.onchange = () => {
-      const f = input.files[0];
-      if (!f) return;
-      if (f.size > 20 * 1024 * 1024) return say('That file is over 20 MB. Please send a smaller one.');
-      bar(); say(f.name, true); done(f);
+  return new Promise(resolve => {
+    const answer = value => {
+      bar();
+      say(value, true);
+      resolve(value);
     };
-    bar(input);
+
+    if (options.length) {
+      const choices = el('div', { className: 'chips', role: 'group' },
+        ...options.map(option => el('button', { type: 'button', onclick: () => answer(option) }, option)));
+      choices.setAttribute('aria-label', question);
+      return bar(choices);
+    }
+
+    const input = el('input', {
+      type,
+      placeholder: type === 'tel' ? 'Your phone number' : 'Type your answer',
+      maxLength: 200,
+      required: true
+    });
+    input.setAttribute('aria-label', question);
+    const form = el('form', { className: 'chat-form' }, input, el('button', {}, 'Send'));
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (input.value.trim()) answer(input.value.trim());
+      else input.focus();
+    };
+    bar(form);
+    input.focus();
   });
 }
+
+function askFile() {
+  say('Choose the document or photo you want printed.');
+  return new Promise(resolve => {
+    const input = el('input', {
+      type: 'file',
+      accept: '.pdf,.jpg,.jpeg,.png,.doc,.docx'
+    });
+    input.setAttribute('aria-label', 'Choose a PDF, photo, or Word document');
+    const hint = el('span', { className: 'file-hint' }, 'PDF, JPG, PNG, DOC or DOCX · Up to 20 MB');
+    input.onchange = () => {
+      const file = input.files[0];
+      if (!file) return;
+      if (file.size > 20 * 1024 * 1024) {
+        say('That file is over 20 MB. Choose a smaller file to continue.');
+        input.value = '';
+        return;
+      }
+      bar();
+      say(file.name, true);
+      resolve(file);
+    };
+    bar(el('div', { className: 'file-picker' }, input, hint));
+  });
+}
+
 async function order(name, phone) {
+  const total = 5 + shop.questions.length;
+  let step = 3;
+  setProgress(step, 'Choose a file');
   const file = await askFile();
   const answers = [];
-  for (const q of shop.questions) answers.push({ q: q.q, a: await ask(q.q, q.options) });
-  answers.push({ q: 'Note', a: await ask('Any other instruction? Type "no" if none.') });
-  const wait = say('Sending...');
-  const path = `${shop.id}/${me}/${crypto.randomUUID()}.${file.name.split('.').pop().toLowerCase()}`;
-  const up = await db.storage.from('files').upload(path, file);
-  const res = up.error ? up : await db.from('orders').insert({ shop_id: shop.id, customer_name: name, phone, file_path: path, file_name: file.name, answers }).select().single();
-  if (res.error) { wait.textContent = 'Could not send: ' + res.error.message; }
-  else {
-    wait.textContent = `${file.name}: Received`;
-    let last = 'Received';
-    const timer = setInterval(async () => {
-      const { data } = await db.from('orders').select('status').eq('id', res.data.id).single();
-      if (data && data.status !== last) { last = data.status; say(`${file.name}: ${last}`); }
-      if (last === 'Ready for pickup' || last === 'Declined') clearInterval(timer);
-    }, 8000);
+
+  for (const question of shop.questions) {
+    step += 1;
+    setProgress(step, 'Order details');
+    answers.push({ q: question.q, a: await ask(question.q, question.options) });
   }
-  bar(el('button', { onclick: () => { bar(); order(name, phone); } }, 'Send another file'));
+
+  step += 1;
+  setProgress(step, 'Final note');
+  answers.push({ q: 'Note', a: await ask('Any other instruction? Type "no" if none.') });
+  setProgress(total, 'Sending your order');
+
+  const statusMessage = say('Uploading your file and sending the order…', false, 'message-pending');
+  let uploadedPath;
+  let uploadComplete = false;
+  let orderData;
+  try {
+    const extension = file.name.split('.').pop().toLowerCase();
+    uploadedPath = `${shop.id}/${me}/${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await db.storage.from('files').upload(uploadedPath, file);
+    if (uploadError) throw uploadError;
+    uploadComplete = true;
+
+    const { data, error } = await db.from('orders')
+      .insert({
+        shop_id: shop.id,
+        customer_name: name,
+        phone,
+        file_path: uploadedPath,
+        file_name: file.name,
+        answers
+      })
+      .select()
+      .single();
+    if (error) throw error;
+    if (!data) throw new Error('The order was not returned after submission.');
+    orderData = data;
+  } catch (error) {
+    console.error('Could not send the PrintDesk order:', error);
+    if (uploadComplete) {
+      try {
+        const { error: cleanupError } = await db.storage.from('files').remove([uploadedPath]);
+        if (cleanupError) throw cleanupError;
+      } catch (cleanupError) {
+        console.error('Could not remove the incomplete PrintDesk upload:', cleanupError);
+      }
+    }
+    statusMessage.classList.remove('message-pending');
+    statusMessage.textContent = 'Could not send your order. Check your connection, then try again.';
+    bar(el('button', { type: 'button', onclick: () => { bar(); order(name, phone); } }, 'Try again'));
+    return;
+  }
+
+  statusMessage.classList.remove('message-pending');
+  statusMessage.textContent = `${file.name} was sent to ${shop.name}.`;
+  setProgress(total, 'Order sent');
+  const trackingMessage = say('We’ll post updates here while the shop prepares your order.');
+  let finished = false;
+
+  const checkStatus = async () => {
+    try {
+      const { data: current, error: statusError } = await db.from('orders')
+        .select('status')
+        .eq('id', orderData.id)
+        .single();
+      if (statusError) throw statusError;
+      if (current && current.status !== 'Received') {
+        trackingMessage.textContent = `${file.name}: ${current.status}`;
+      }
+      if (current && ['Ready for pickup', 'Declined'].includes(current.status)) finished = true;
+    } catch (error) {
+      console.error('Could not check the PrintDesk order status:', error);
+      trackingMessage.textContent = 'Your order was sent, but its latest status could not be checked. We’ll try again.';
+    }
+    if (!finished) setTimeout(checkStatus, document.hidden ? 30000 : 10000);
+  };
+  setTimeout(checkStatus, 8000);
+  bar(el('button', { type: 'button', onclick: () => { bar(); order(name, phone); } }, 'Send another file'));
 }
+
 (async () => {
   $('main').className = 'chat-page';
   $('main').replaceChildren(el('div', { className: 'card loading-card' },
@@ -61,24 +214,63 @@ async function order(name, phone) {
     $('main').replaceChildren();
     return say('Could not connect to this shop. Check your connection and try again.');
   }
+
   const { data, error } = result;
   $('main').replaceChildren();
-  if (error) return say('Could not connect to this shop. Check your connection and try again.');
+  if (error) {
+    console.error('Could not load the PrintDesk shop:', error);
+    return say('Could not connect to this shop. Check your connection and try again.');
+  }
   shop = data;
   if (!shop) return say('Shop not found. Check the link.');
+  shop.questions = Array.isArray(shop.questions)
+    ? shop.questions.filter(question => question && typeof question.q === 'string' && question.q.trim())
+      .map(question => ({
+        q: question.q.trim(),
+        options: Array.isArray(question.options) ? question.options.filter(option => typeof option === 'string' && option.trim()) : []
+      }))
+    : [];
   $('title').textContent = shop.name;
+
   let session;
   try {
-    session = must(await db.auth.getSession()).session;
-    if (!session) session = must(await db.auth.signInAnonymously()).session;
+    const { data: sessionData, error: sessionError } = await db.auth.getSession();
+    if (sessionError) throw sessionError;
+    session = sessionData.session;
+    if (!session) {
+      const { data: anonymousData, error: anonymousError } = await db.auth.signInAnonymously();
+      if (anonymousError) throw anonymousError;
+      session = anonymousData.session;
+    }
+    if (!session || !session.user || !session.user.id) throw new Error('Customer session did not include a user.');
   } catch (error) {
-    return say('Could not start a secure session. Refresh the page and try again.');
+    console.error('Could not start a PrintDesk customer session:', error);
+    return say('Could not start a secure session. Check your connection and refresh the page.');
   }
   me = session.user.id;
-  let saved = {}; try { saved = JSON.parse(localStorage.pdCustomer || '{}'); } catch {}
-  say(`Hi, welcome to ${shop.name}.`);
-  const name = saved.name || (await ask('What is your name?')).slice(0, 60);
-  const phone = saved.phone || (await ask('Your phone number?', [], 'tel')).slice(0, 20);
-  try { localStorage.pdCustomer = JSON.stringify({ name, phone }); } catch {}
-  order(name, phone);
+
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.pdCustomer || '{}');
+  } catch {
+    console.warn('Saved PrintDesk customer details could not be read.');
+  }
+
+  const nameSaved = typeof saved.name === 'string' && saved.name.trim();
+  const phoneSaved = typeof saved.phone === 'string' && saved.phone.trim();
+  const total = 5 + shop.questions.length;
+  startProgress(total);
+  say(`Welcome to ${shop.name}. I’ll help you prepare your print order.`);
+
+  setProgress(1, 'Your name');
+  const name = nameSaved ? saved.name.trim() : (await ask('What name should we put on the order?')).slice(0, 60);
+  setProgress(2, 'Your phone number');
+  const phone = phoneSaved ? saved.phone.trim() : (await ask('What phone number can the shop use to contact you?', [], 'tel')).slice(0, 20);
+  try {
+    localStorage.pdCustomer = JSON.stringify({ name, phone });
+  } catch (error) {
+    console.warn('PrintDesk could not save customer details on this device:', error);
+  }
+
+  await order(name, phone);
 })();
