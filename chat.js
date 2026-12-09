@@ -43,17 +43,37 @@ async function order(name, phone) {
       const { data } = await db.from('orders').select('status').eq('id', res.data.id).single();
       if (data && data.status !== last) { last = data.status; say(`${file.name}: ${last}`); }
       if (last === 'Ready for pickup' || last === 'Declined') clearInterval(timer);
-    }, 5000);
+    }, 8000);
   }
   bar(el('button', { onclick: () => { bar(); order(name, phone); } }, 'Send another file'));
 }
 (async () => {
+  $('main').className = 'chat-page';
+  $('main').replaceChildren(el('div', { className: 'card loading-card' },
+    el('span', { className: 'spinner', 'aria-hidden': 'true' }),
+    el('span', {}, 'Connecting to the print shop…')));
   const slug = new URLSearchParams(location.search).get('s');
-  shop = (await db.from('shops').select('*').eq('slug', slug).maybeSingle()).data;
+  let result;
+  try {
+    result = await db.from('shops').select('id,name,slug,questions').eq('slug', slug).maybeSingle();
+  } catch (error) {
+    console.error('Could not connect to the PrintDesk shop:', error);
+    $('main').replaceChildren();
+    return say('Could not connect to this shop. Check your connection and try again.');
+  }
+  const { data, error } = result;
+  $('main').replaceChildren();
+  if (error) return say('Could not connect to this shop. Check your connection and try again.');
+  shop = data;
   if (!shop) return say('Shop not found. Check the link.');
   $('title').textContent = shop.name;
-  let session = must(await db.auth.getSession()).session;
-  if (!session) session = must(await db.auth.signInAnonymously()).session;
+  let session;
+  try {
+    session = must(await db.auth.getSession()).session;
+    if (!session) session = must(await db.auth.signInAnonymously()).session;
+  } catch (error) {
+    return say('Could not start a secure session. Refresh the page and try again.');
+  }
   me = session.user.id;
   let saved = {}; try { saved = JSON.parse(localStorage.pdCustomer || '{}'); } catch {}
   say(`Hi, welcome to ${shop.name}.`);

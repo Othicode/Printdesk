@@ -12,7 +12,7 @@
 ## Install as an app
 PrintDesk includes a web app manifest, icons, and a service worker that caches the app shell and its CDN libraries for repeat visits. Use your browser's Install app / Add to Home Screen option after visiting the deployed HTTPS site. The app shell can reopen offline, but shop data, file uploads, and order updates still require an internet connection to reach Supabase.
 
-Shop owners can sign up with an email, username, and password. They can sign in with either email or username and their password. Username sign-in requires the `username_auth.sql` database setup and the deployed `username-login` Edge Function. Email confirmation must be disabled in Supabase for immediate sign-in after registration.
+Shop owners can sign up with an email, username, or both, plus a password; at least one identifier is required. They can sign in with whichever identifier they registered. Username sign-in requires the `username_auth.sql` database setup and the deployed `username-login` Edge Function. Email confirmation must be disabled for immediate sign-in and for username-only accounts. Accounts without a real email cannot use email-based password recovery; recovery must be handled manually.
 
 ## Shop PC
 Open the site in Chrome, log in, keep it open. Print opens Chrome's print box:

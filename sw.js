@@ -1,4 +1,4 @@
-const CACHE_NAME = 'printdesk-v1';
+const CACHE_NAME = 'printdesk-v2';
 const APP_SHELL = [
   './',
   './index.html',
