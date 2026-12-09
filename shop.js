@@ -2,12 +2,88 @@ let shop;
 const show = (...kids) => $('main').replaceChildren(...kids);
 
 function login() {
-  const email = el('input', { type: 'email', placeholder: 'Email' });
-  const pass = el('input', { type: 'password', placeholder: 'Password (6+ characters)' });
-  const go = fn => async () => { must(await db.auth[fn]({ email: email.value, password: pass.value })); start(); };
-  show(el('div', { className: 'card' }, 'Shop owner', email, pass,
-    el('button', { onclick: go('signInWithPassword') }, 'Log in'),
-    el('button', { className: 'alt', onclick: go('signUp') }, 'Create account')));
+  let mode = 'login';
+  const heading = el('h2', {}, '');
+  const identifier = el('input', { type: 'text', placeholder: 'Email or username', autocomplete: 'username', required: true });
+  const email = el('input', { type: 'email', placeholder: 'Email', autocomplete: 'email', required: true });
+  const username = el('input', { type: 'text', placeholder: 'Username (3-30 letters, numbers or underscores)', autocomplete: 'username', minLength: 3, maxLength: 30, required: true });
+  const pass = el('input', { type: 'password', placeholder: 'Password (6+ characters)', autocomplete: 'current-password', minLength: 6, required: true });
+  const note = el('p');
+  const submit = el('button', { type: 'submit' }, '');
+  const toggle = el('button', { type: 'button', className: 'alt' }, '');
+  const form = el('form', { className: 'card' }, heading, identifier, email, username, pass, submit, toggle, note);
+
+  const render = () => {
+    const signingUp = mode === 'signup';
+    heading.textContent = signingUp ? 'Create shop owner account' : 'Shop owner';
+    identifier.hidden = signingUp;
+    identifier.required = !signingUp;
+    email.hidden = !signingUp;
+    email.required = signingUp;
+    username.hidden = !signingUp;
+    username.required = signingUp;
+    pass.autocomplete = signingUp ? 'new-password' : 'current-password';
+    submit.textContent = signingUp ? 'Create account' : 'Log in';
+    toggle.textContent = signingUp ? 'Already have an account? Log in' : 'Create account';
+  };
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    note.textContent = '';
+    submit.disabled = true;
+    try {
+      if (mode === 'signup') {
+        const usernameValue = username.value.trim().toLowerCase();
+        if (!/^[a-z0-9_]{3,30}$/.test(usernameValue)) {
+          throw new Error('Username must be 3-30 characters using lowercase letters, numbers or underscores.');
+        }
+        username.value = usernameValue;
+        const { data, error } = await db.auth.signUp({
+          email: email.value.trim(),
+          password: pass.value,
+          options: { data: { username: usernameValue } }
+        });
+        if (error) throw error;
+        if (!data.session) {
+          note.textContent = 'Account created, but email confirmation is enabled in Supabase. Disable email confirmations in Authentication settings to sign in immediately.';
+          return;
+        }
+      } else if (identifier.value.trim().includes('@')) {
+        const { error } = await db.auth.signInWithPassword({
+          email: identifier.value.trim(),
+          password: pass.value
+        });
+        if (error) throw error;
+      } else {
+        const response = await fetch(`${SUPABASE_URL}/functions/v1/username-login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+          body: JSON.stringify({ username: identifier.value.trim(), password: pass.value })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Invalid username or password.');
+        if (!result.access_token || !result.refresh_token) throw new Error('Username sign-in returned an invalid session.');
+        const { error } = await db.auth.setSession({
+          access_token: result.access_token,
+          refresh_token: result.refresh_token
+        });
+        if (error) throw error;
+      }
+      await start();
+    } catch (error) {
+      note.textContent = error.message || 'Could not authenticate. Please try again.';
+    } finally {
+      submit.disabled = false;
+    }
+  };
+
+  toggle.onclick = () => {
+    mode = mode === 'login' ? 'signup' : 'login';
+    note.textContent = '';
+    render();
+  };
+  render();
+  show(form);
 }
 function createShop() {
   const name = el('input', { placeholder: 'Business name', maxLength: 60 });
