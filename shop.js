@@ -152,14 +152,22 @@ function card(o) {
   const set = async status => { must(await db.from('orders').update({ status }).eq('id', o.id)); o.status = status; box.replaceWith(card(o)); };
   const done = o.status === 'Ready for pickup' || o.status === 'Declined';
   const finish = async status => { await set(status); must(await db.storage.from('files').remove([o.file_path])); };
-  const box = el('div', { className: 'card' },
-    el('b', {}, `${o.customer_name} · ${o.phone}`),
-    el('div', {}, `${o.file_name} · ${o.status}`),
-    ...o.answers.map(a => el('div', { className: 'msg me' }, `${a.q} ${a.a}`)),
-    ...(done ? [] : [
-      el('button', { onclick: async () => { await printFile(o); set('Printing'); } }, /\.docx?$/i.test(o.file_path) ? 'Download to print' : 'Print'),
-      el('button', { className: 'alt', onclick: () => finish('Ready for pickup') }, 'Ready (deletes file)'),
-      el('button', { className: 'alt', onclick: () => confirm('Decline and delete this file?') && finish('Declined') }, 'Decline')]));
+  const statusClass = o.status.toLowerCase().replaceAll(' ', '-');
+  const box = el('article', { className: 'queue-card' },
+    el('div', { className: 'queue-card-heading' },
+      el('span', { className: 'queue-code' }, `#${o.id.slice(0, 4).toUpperCase()}`),
+      el('span', { className: `status-pill status-${statusClass}` }, o.status)),
+    el('div', { className: 'queue-card-main' },
+      el('div', { className: 'queue-customer' },
+        el('strong', {}, o.customer_name),
+        el('a', { href: `tel:${o.phone}` }, o.phone)),
+      el('div', { className: 'queue-file' },
+        el('span', { className: 'file-icon', 'aria-hidden': 'true' }, 'PDF'),
+        el('div', {}, el('strong', {}, o.file_name), el('span', {}, o.answers.map(a => `${a.q}: ${a.a}`).join(' · ') || 'Print request')))),
+    ...(done ? [] : [el('div', { className: 'queue-actions' },
+      el('button', { onclick: async () => { await printFile(o); set('Printing'); } }, /\.docx?$/i.test(o.file_path) ? 'Download to print' : 'Print job'),
+      el('button', { className: 'alt', onclick: () => finish('Ready for pickup') }, 'Mark ready'),
+      el('button', { className: 'text-button', onclick: () => confirm('Decline and delete this file?') && finish('Declined') }, 'Decline'))]));
   return box;
 }
 function dashboard() {
@@ -167,20 +175,89 @@ function dashboard() {
   $('title').textContent = shop.name;
   const link = new URL('chat.html?s=' + shop.slug, location.href).href;
   const qr = el('div', { id: 'qr' });
+  const shopName = el('input', { value: shop.name, maxLength: 60, required: true, 'aria-label': 'Shop name' });
+  const profileNote = el('span', { className: 'form-note', 'aria-live': 'polite' });
   const questions = el('textarea', { rows: 6, value: toText(shop.questions) });
   const list = el('div', { className: 'orders-list' });
   const status = el('p', { className: 'orders-status', 'aria-live': 'polite' }, 'Loading recent orders…');
-  const empty = el('div', { className: 'card empty-state' }, 'New customer orders will appear here.');
+  const empty = el('div', { className: 'empty-state' },
+    el('span', { className: 'empty-icon', 'aria-hidden': 'true' }, '↗'),
+    el('strong', {}, 'Your queue is clear'),
+    el('span', {}, 'New customer orders will show up here.'));
   const downloadQr = el('button', { disabled: true, onclick: () => {
     const canvas = qr.querySelector('canvas');
     if (canvas) el('a', { href: canvas.toDataURL(), download: shop.slug + '-qr.png' }).click();
   } }, 'Loading QR code…');
   list.append(status, empty);
+  const profileForm = el('form', { className: 'profile-form' },
+    el('label', {}, 'Shop name', shopName),
+    el('button', { type: 'submit' }, 'Save profile'),
+    profileNote);
+  profileForm.onsubmit = async event => {
+    event.preventDefault();
+    const name = shopName.value.trim();
+    if (name.length < 2) {
+      profileNote.textContent = 'Use at least 2 characters for your shop name.';
+      shopName.focus();
+      return;
+    }
+    profileForm.querySelector('button').disabled = true;
+    profileNote.textContent = 'Saving…';
+    try {
+      must(await db.from('shops').update({ name }).eq('id', shop.id));
+      shop.name = name;
+      $('title').textContent = name;
+      profileNote.textContent = 'Profile saved.';
+    } catch (error) {
+      profileNote.textContent = error.message || 'Could not save your profile.';
+    } finally {
+      profileForm.querySelector('button').disabled = false;
+    }
+  };
   show(
-    el('details', { className: 'card' }, el('summary', {}, 'My QR code and link'), qr, el('a', { href: link }, link), downloadQr),
-    el('details', { className: 'card' }, el('summary', {}, 'Bot questions'), el('p', {}, 'One per line. For buttons: Question | choice, choice'), questions,
-      el('button', { onclick: async () => { shop.questions = toList(questions.value); must(await db.from('shops').update({ questions: shop.questions }).eq('id', shop.id)); alert('Saved'); } }, 'Save')),
-    list);
+    el('aside', { className: 'shop-sidebar' },
+      el('a', { className: 'shop-wordmark', href: 'index.html' }, el('img', { className: 'brand-logo brand-logo-compact', src: 'icon.svg', alt: '' }), 'PrintDesk'),
+      el('p', { className: 'sidebar-caption' }, 'Your print counter'),
+      el('nav', { className: 'shop-nav', 'aria-label': 'Shop dashboard' },
+        el('a', { href: '#profile' }, el('span', {}, '01'), 'Shop profile'),
+        el('a', { href: '#sharing' }, el('span', {}, '02'), 'Your QR code'),
+        el('a', { href: '#orders' }, el('span', {}, '03'), 'Order queue')),
+      el('div', { className: 'sidebar-shop' },
+          el('span', { className: 'brand-mark' }, shop.name.slice(0, 1).toUpperCase()),
+        el('div', {}, el('strong', {}, shop.name), el('span', {}, 'Shop dashboard')))),
+    el('div', { className: 'shop-content' },
+      el('section', { className: 'shop-welcome' },
+        el('span', { className: 'eyebrow' }, 'SHOP DASHBOARD'),
+        el('h1', {}, `Welcome to ${shop.name}`),
+        el('p', {}, 'Manage your shop profile, share your order link, and keep an eye on incoming print jobs.')),
+      el('div', { className: 'dashboard-grid' },
+        el('section', { className: 'shop-panel profile-panel', id: 'profile' },
+          el('div', { className: 'panel-heading' }, el('span', { className: 'eyebrow' }, '01 / PROFILE'), el('h2', {}, 'Shop profile')),
+          profileForm),
+        el('section', { className: 'shop-panel qr-panel', id: 'sharing' },
+          el('div', { className: 'panel-heading' }, el('span', { className: 'eyebrow' }, '02 / SHARE'), el('h2', {}, 'Customer QR')),
+          el('p', {}, 'Let customers scan to send a document to your shop.'),
+          qr, el('a', { className: 'shop-link', href: link }, link), downloadQr),
+        el('section', { className: 'shop-panel questions-panel' },
+          el('div', { className: 'panel-heading' }, el('span', { className: 'eyebrow' }, 'ORDER SETUP'), el('h2', {}, 'Order questions')),
+          el('p', {}, 'Ask customers for print details. Add one question per line; use “Question | choice, choice” for options.'),
+          questions,
+          el('button', { onclick: async () => {
+            try {
+              const nextQuestions = toList(questions.value);
+              must(await db.from('shops').update({ questions: nextQuestions }).eq('id', shop.id));
+              shop.questions = nextQuestions;
+              alert('Order questions saved.');
+            } catch (error) {
+              console.error('Could not save PrintDesk order questions:', error);
+              alert(error.message || 'Could not save order questions.');
+            }
+          } }, 'Save questions')),
+        el('section', { className: 'shop-panel orders-panel', id: 'orders' },
+          el('div', { className: 'orders-heading' },
+            el('div', {}, el('span', { className: 'eyebrow' }, '03 / LIVE QUEUE'), el('h2', {}, 'Incoming orders')),
+            el('span', { className: 'live-badge' }, el('span', { className: 'online-dot' }), 'Live')),
+          list))));
   loadQRCode().then(QRCode => {
     new QRCode(qr, { text: link, width: 220, height: 220 });
     downloadQr.textContent = 'Download QR';
